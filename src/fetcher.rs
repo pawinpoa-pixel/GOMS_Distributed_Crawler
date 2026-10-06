@@ -9,6 +9,7 @@ pub enum Page {
      Other,
 }
 
+#[derive(Clone)]
 pub struct Fetcher {
      client: Client,
 }
