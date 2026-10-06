@@ -23,11 +23,11 @@ impl Fetcher {
      // Fetches `url`. Broken links (4xx/5xx) and network failures are errors.
      pub async fn fetch(&self, url: &Url) -> Result<Page, reqwest::Error> {
           let response = self
-            .client
-            .get(url.clone())
-            .send()
-            .await?
-            .error_for_status()?;
+          .client
+          .get(url.clone())
+          .send()
+          .await?
+          .error_for_status()?;
 
           let is_html = response
           .headers()

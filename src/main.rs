@@ -3,6 +3,7 @@ mod commands;
 mod crawler;
 mod fetcher;
 mod parser;
+mod stats;
 
 use clap::Parser;
 use cli::{Cli, Command};

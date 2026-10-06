@@ -16,11 +16,9 @@ pub async fn submit(urls: &[Url]) {
         let mut start = url.clone();
         start.set_fragment(None);
 
-        let found = crawler.crawl(start).await;
-        for file in &found {
-            println!("{file}");
-        }
-        println!("{} files found under {url}", found.len());
+        let stats = crawler.crawl(start).await;
+        println!("{url}");
+        println!("{stats}");
     }
 }
 

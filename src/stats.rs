@@ -1,0 +1,55 @@
+use std::collections::HashMap;
+use std::fmt;
+
+use url::Url;
+
+#[derive(Debug, Default)]
+pub struct WebStats {
+     pub num_files: usize,
+     pub num_extensions: usize,
+     pub extension_counts: HashMap<String, usize>,
+     pub total_word_count: u64,
+}
+
+impl WebStats {
+     // Counts one file that exists. Call this once per unique URL.
+     pub fn add_file(&mut self, url: &Url) {
+          self.num_files += 1;
+          *self.extension_counts.entry(extension_of(url)).or_insert(0) += 1;
+          self.num_extensions = self.extension_counts.len();
+     }
+
+     // Adds the words found on one HTML page.
+     pub fn add_words(&mut self, count: u64) {
+          self.total_word_count += count;
+     }
+}
+
+fn extension_of(url: &Url) -> String {
+     let last_segment = url.path().rsplit('/').next().unwrap_or("");
+
+     match last_segment.rsplit_once('.') {
+          Some((_, ext)) if !ext.is_empty() => ext.to_lowercase(),
+          _ => "html".to_string(),
+     }
+}
+
+impl fmt::Display for WebStats {
+     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+          writeln!(
+               f,
+               "files: {}   extensions: {}   words: {}",
+               self.num_files, self.num_extensions, self.total_word_count
+          )?;
+
+          // Most common extensions first; ties in alphabetical order.
+          let mut exts: Vec<(&String, &usize)> = self.extension_counts.iter().collect();
+          exts.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+
+          for (ext, count) in exts {
+               write!(f, "  {ext} {count}")?;
+          }
+          
+          Ok(())
+     }
+}
