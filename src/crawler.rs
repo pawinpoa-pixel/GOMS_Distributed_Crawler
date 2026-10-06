@@ -6,10 +6,11 @@ use tokio::task::JoinSet; // For tokio operations
 
 use crate::fetcher::{Fetcher, Page};
 use crate::parser::{self, ParsedPage};
+use crate::progress::Progress;
 use crate::stats::WebStats;
 
 // Limit concurrent
-const MAX_CONCUR: usize = 10;
+const MAX_IN_FLIGHT: usize = 10;
 
 type Visit = (Url, Result<Option<ParsedPage>, reqwest::Error>);
 
@@ -23,20 +24,25 @@ impl Crawler {
      }
 
      // Crawls every page reachable from `start` that lies under `start`, and returns statistics about the files that exist.
-     pub async fn crawl(&self, start: Url) -> WebStats {
-          let base = start.clone();
+     pub async fn crawl(&self, start: Url, mut report: impl FnMut(&Progress)) -> WebStats {
+        let base = start.clone();
 
           let mut queue = VecDeque::from([start.clone()]);
           let mut seen = HashSet::from([start]);
           let mut stats = WebStats::default();
+          let mut progress = Progress::default();
           let mut in_flight = JoinSet::new();
 
           loop {
                // Start workers until we hit the limit or run out of URLs.
-               while in_flight.len() < MAX_CONCUR {
+               while in_flight.len() < MAX_IN_FLIGHT {
                     let Some(url) = queue.pop_front() else { break };
                     in_flight.spawn(visit(self.fetcher.clone(), url));
                }
+
+               progress.frontier = queue.len();
+               progress.in_flight = in_flight.len();
+               report(&progress);
 
                /* 
                Wait for any worker to finish. `None` means nothing is in flight
@@ -59,9 +65,16 @@ impl Crawler {
                          stats.add_file(&url);
                     }
                     Ok(None) => stats.add_file(&url),
-                    Err(error) => eprintln!("skipping {url}: {error}"),
+                    Err(error) => {
+                         eprintln!("skipping {url}: {error}");
+                         progress.broken += 1;
+                    }
                }
+               progress.crawled += 1;
           }
+          progress.done = true;
+          report(&progress);
+
           stats
     }
 }
