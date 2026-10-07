@@ -12,23 +12,29 @@ use crate::stats::WebStats;
 // Limit concurrent
 const MAX_IN_FLIGHT: usize = 10;
 
-type Visit = (Url, Result<Option<ParsedPage>, reqwest::Error>);
+enum Found {
+    Html(ParsedPage),
+    Other,
+    Redirect(Url),
+}
 
 pub struct Crawler {
     fetcher: Fetcher,
 }
+
+type Visit = (Url, Result<Found, reqwest::Error>);
 
 impl Crawler {
      pub fn new(fetcher: Fetcher) -> Self {
           Self { fetcher }
      }
 
-     // Crawls every page reachable from `start` that lies under `start`, and returns statistics about the files that exist.
+     /*
+     Crawls every page reachable from `start` that lies under `start`,
+     and returns statistics about the files that exist.
+     */
      pub async fn crawl(&self, start: Url, mut report: impl FnMut(&Progress)) -> WebStats {
-        let base = start.clone();
-
-          let mut queue = VecDeque::from([start.clone()]);
-          let mut seen = HashSet::from([start]);
+          let mut frontier = Frontier::new(start);
           let mut stats = WebStats::default();
           let mut progress = Progress::default();
           let mut in_flight = JoinSet::new();
@@ -36,57 +42,89 @@ impl Crawler {
           loop {
                // Start workers until we hit the limit or run out of URLs.
                while in_flight.len() < MAX_IN_FLIGHT {
-                    let Some(url) = queue.pop_front() else { break };
+                    let Some(url) = frontier.pop() else { break };
                     in_flight.spawn(visit(self.fetcher.clone(), url));
                }
 
-               progress.frontier = queue.len();
+               progress.frontier = frontier.len();
                progress.in_flight = in_flight.len();
                report(&progress);
 
-               /* 
-               Wait for any worker to finish. `None` means nothing is in flight
-               and the queue is empty, so no new links can appear: we're done.
-               */
+               // Wait for any worker to finish. `None` means nothing is in flight
+               // and the frontier is empty, so no new links can appear: we're done.
                let Some(finished) = in_flight.join_next().await else { break };
                let (url, result) = finished.expect("worker task panicked");
 
                match result {
-                    Ok(Some(page)) => {
-                         stats.add_words(page.word_count);
-
-                         for link in page.links {
-                              // `insert` returns false if the URL was already seen.
-                              if is_under(&link, &base) && seen.insert(link.clone()) {
-                                   queue.push_back(link);
-                              }
-                         }
-                         
-                         stats.add_file(&url);
+                    Ok(Found::Html(page)) => {
+                    stats.add_file(&url);
+                    stats.add_words(page.word_count);
+                    for link in page.links {
+                         frontier.push(link);
                     }
-                    Ok(None) => stats.add_file(&url),
+                    }
+                    Ok(Found::Other) => stats.add_file(&url),
+                    Ok(Found::Redirect(target)) => {
+                    // Not a file itself: follow it like a link, and don't count it.
+                    frontier.push(target);
+                    continue;
+                    }
                     Err(error) => {
-                         eprintln!("skipping {url}: {error}");
-                         progress.broken += 1;
+                    eprintln!("skipping {url}: {error}");
+                    progress.broken += 1;
                     }
                }
                progress.crawled += 1;
           }
+
           progress.done = true;
           report(&progress);
 
           stats
-    }
+     }
 }
 
+/*
+A worker: fetches one URL and, if it's HTML, parses it. 
+It owns everything it uses, so it can run as its own task.
+*/
 async fn visit(fetcher: Fetcher, url: Url) -> Visit {
     let result = fetcher.fetch(&url).await.map(|page| match page {
-        Page::Html(body) => Some(parser::parse(&body, &url)),
-        Page::Other => None,
+        Page::Html(body) => Found::Html(parser::parse(&body, &url)),
+        Page::Other => Found::Other,
+        Page::Redirect(target) => Found::Redirect(target),
     });
     (url, result)
 }
 
-fn is_under(url: &Url, base: &Url) -> bool {
-     url.as_str().starts_with(base.as_str()) // Only URLs that start with the base path are part of the crawl.
+struct Frontier {
+    base: Url,
+    queue: VecDeque<Url>,
+    seen: HashSet<Url>,
+}
+
+impl Frontier {
+     fn new(start: Url) -> Self {
+          Self {
+               base: start.clone(),
+               queue: VecDeque::from([start.clone()]),
+               seen: HashSet::from([start]),
+          }
+     }
+
+     // Queues `url` if it's under the base path and hasn't been seen before.
+     fn push(&mut self, url: Url) {
+          // `insert` returns false if the URL was already seen.
+          if url.as_str().starts_with(self.base.as_str()) && self.seen.insert(url.clone()) {
+               self.queue.push_back(url);
+          }
+     }
+
+     fn pop(&mut self) -> Option<Url> {
+          self.queue.pop_front()
+     }
+
+     fn len(&self) -> usize {
+          self.queue.len()
+     }
 }

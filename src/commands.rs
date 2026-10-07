@@ -34,9 +34,9 @@ pub async fn submit(urls: &[Url]) {
 }
 
 pub fn status(job: &str, follow: bool) {
-    // TODO: This will be added later.
+    println!("status of job {job}, follow: {follow}");
 }
 
 pub fn stats(job: &str) {
-    // TODO: This will be added later.
+    println!("stats of job {job}");
 }
