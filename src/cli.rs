@@ -12,25 +12,29 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    // Start a crawler node
-    #[command(alias = "run")] 
+    /// Start a crawler node that joins the cluster
+    #[command(alias = "run")]
     Node,
 
-    // Submit one or more URLs, each as its own crawl job
+    /// Submit one or more URLs, each as its own crawl job
     Submit {
         #[arg(required = true)]
         urls: Vec<Url>,
     },
 
-    // Show the progress of a job
+    /// Show the progress of a job
     Status {
+        /// The job ID printed by `submit`
         job: String,
 
-        // Keep printing updates until the job finishes
+        /// Keep printing updates until the job finishes
         #[arg(short, long)]
         follow: bool,
     },
 
-    // Print the final statistics of a finished job
-    Stats { job: String },
+    /// Print the final statistics of a finished job
+    Stats {
+        /// The job ID printed by `submit`
+        job: String,
+    },
 }
