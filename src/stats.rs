@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use colored::Colorize;
 use url::Url;
 
 #[derive(Debug, Default)]
@@ -35,21 +36,25 @@ fn extension_of(url: &Url) -> String {
 }
 
 impl fmt::Display for WebStats {
-     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-          writeln!(
-               f,
-               "files: {}   extensions: {}   words: {}",
-               self.num_files, self.num_extensions, self.total_word_count
-          )?;
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        writeln!(
+            f,
+            "{} {}   {} {}   {} {}",
+            "files:".dimmed(),
+            self.num_files.to_string().bold(),
+            "extensions:".dimmed(),
+            self.num_extensions.to_string().bold(),
+            "words:".dimmed(),
+            self.total_word_count.to_string().bold(),
+        )?;
 
-          // Most common extensions first; ties in alphabetical order.
-          let mut exts: Vec<(&String, &usize)> = self.extension_counts.iter().collect();
-          exts.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        // Most common extensions first; ties in alphabetical order.
+        let mut exts: Vec<(&String, &usize)> = self.extension_counts.iter().collect();
+        exts.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
 
-          for (ext, count) in exts {
-               write!(f, "  {ext} {count}")?;
-          }
-          
-          Ok(())
-     }
+        for (ext, count) in exts {
+            write!(f, "  {} {}", ext.cyan(), count.to_string().bold())?;
+        }
+        Ok(())
+    }
 }
