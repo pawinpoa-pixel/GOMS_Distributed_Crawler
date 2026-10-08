@@ -9,6 +9,13 @@ use crate::crawler::Crawler;
 use crate::fetcher::Fetcher;
 use crate::stats::WebStats;
 use crate::store::Store;
+use crate::panel;
+
+/*
+How the final stats are printed. Change this one line to switch:
+`false = simple lines, `true` = colored panel with percentage bars.
+*/
+const PANEL_STYLE: bool = true;
 
 // Starts a crawler node: it crawls work from Redis until stopped (Ctrl+C).
 pub async fn node(redis: &str) {
@@ -50,6 +57,16 @@ pub async fn submit(redis: &str, urls: &[Url]) {
         let note = if is_new { "" } else { "  (already submitted)" };
 
         println!("{} {}  {start}{}", "job".dimmed(), id.to_string().bold(), note.dimmed());
+    }
+}
+
+// Prints the final stats in the style chosen by `PANEL_STYLE`.
+fn print_stats(stats: &WebStats) {
+    if PANEL_STYLE {
+        println!("\n{}", panel::render(stats));
+    } else {
+        println!("{}", "─".repeat(64).dimmed());
+        println!("{stats}");
     }
 }
 
@@ -108,8 +125,7 @@ pub async fn stats(redis: &str, job: u64) {
     }
 
     let stats = store.stats(job).await.expect("Redis stopped answering");
-
-    println!("{}", &stats);
+    print_stats(&stats);
 }
 
 /// Says that the job doesn't exist, and exits.

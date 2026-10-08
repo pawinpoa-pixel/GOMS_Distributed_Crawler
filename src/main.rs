@@ -4,6 +4,7 @@ mod crawler;
 mod fetcher;
 mod parser;
 mod stats;
+mod panel;
 mod progress;
 mod store;
 
