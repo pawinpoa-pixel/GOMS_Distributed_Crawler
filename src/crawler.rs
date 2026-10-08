@@ -206,6 +206,7 @@ impl Crawler {
 }
 */
 
+/*
 struct Frontier {
     base: Url,
     queue: VecDeque<Url>,
@@ -237,3 +238,4 @@ impl Frontier {
           self.queue.len()
      }
 }
+*/

@@ -60,6 +60,7 @@ jobs set; ARGV[1] = the job ID.
 static FINISH: LazyLock<Script> = LazyLock::new(|| {
      Script::new(
           r"
+          redis.call('HINCRBY', KEYS[1], 'crawled', 1)
           local in_flight = redis.call('HINCRBY', KEYS[1], 'in_flight', -1)
           if in_flight == 0 and redis.call('LLEN', KEYS[2]) == 0 then
                redis.call('HSET', KEYS[1], 'done', 1)
@@ -165,6 +166,7 @@ impl Store {
 
           Ok(Some(Progress {
                crawled: number(&job, "crawled"),
+               files: number(&job, "files"),
                frontier: conn.llen(frontier_key(id)).await?,
                in_flight: number(&job, "in_flight"),
                broken: number(&job, "broken"),
@@ -243,13 +245,9 @@ impl Store {
 
      // Counts a broken link.
      pub async fn record_broken(&self, id: u64) -> RedisResult<()> {
-          redis::pipe()
-          .atomic()
-          .hincr(job_key(id), "broken", 1)
-          .hincr(job_key(id), "crawled", 1)
-          .exec_async(&mut self.conn.clone())
-          .await
-     }
+        self.conn.clone().hincr(job_key(id), "broken", 1).await?;
+        Ok(())
+    }
 
      /// Marks a claimed URL of job `id` as no longer in flight.
      pub async fn finish(&self, id: u64) -> RedisResult<bool> {
@@ -261,4 +259,16 @@ impl Store {
           .invoke_async(&mut self.conn.clone())
           .await
      }
+
+     /*
+     // Counts a broken link.
+     pub async fn record_broken(&self, id: u64) -> RedisResult<()> {
+          redis::pipe()
+          .atomic()
+          .hincr(job_key(id), "broken", 1)
+          .hincr(job_key(id), "crawled", 1)
+          .exec_async(&mut self.conn.clone())
+          .await
+     }
+     */
 }
