@@ -83,16 +83,18 @@ impl Crawler {
 
           match result {
                Ok(Found::Html(page)) => {
-                    for link in page.links.iter().filter(|link| is_under(link, &base)) {
-                    self.store.push_link(job, link).await?;
+                    for link in page.links {
+                         if let Some(link) = in_job(link, &base) {
+                              self.store.push_link(job, &link).await?;
+                         }
                     }
                     self.store.record_file(job, &url, page.word_count).await?;
                }
                Ok(Found::Other) => self.store.record_file(job, &url, 0).await?,
                Ok(Found::Redirect(target)) => {
                     // Not a file itself: follow it like a link, and don't count it.
-                    if is_under(&target, &base) {
-                    self.store.push_link(job, &target).await?;
+                    if let Some(target) = in_job(target, &base) {
+                         self.store.push_link(job, &target).await?;
                     }
                }
                Err(error) => {
@@ -122,10 +124,24 @@ async fn visit(fetcher: Fetcher, claim: Claim) -> Visit {
     (claim, result)
 }
 
+/*
+Returns url if it's part of the job (it starts with the base URL), or
+None if it isn't. On the same host, http and https serve the same
+pages, so the URL is first switched to the job's scheme.
+*/
+fn in_job(mut url: Url, base: &Url) -> Option<Url> {
+    if url.host_str() == base.host_str() {
+        let _ = url.set_scheme(base.scheme()); // fails only for odd schemes
+    }
+    url.as_str().starts_with(base.as_str()).then_some(url)
+}
+
+/*
 // Only URLs that start with the job's base URL are part of the crawl.
 fn is_under(url: &Url, base: &Url) -> bool {
     url.as_str().starts_with(base.as_str())
 }
+*/
 
 // Pre-ReDis implementation
 /*

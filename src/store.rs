@@ -39,14 +39,14 @@ fn exts_key(id: u64) -> String {
 
 // Takes the next URL from a job's frontier and counts it as in flight.
 static CLAIM: LazyLock<Script> = LazyLock::new(|| {
-    Script::new(
-        r"
-        local url = redis.call('LPOP', KEYS[1])
-        if not url then return false end
-        redis.call('HINCRBY', KEYS[2], 'in_flight', 1)
-        return {url, redis.call('HGET', KEYS[2], 'url')}
-        ",
-    )
+Script::new(
+     r"
+     local url = redis.call('LPOP', KEYS[1])
+     if not url then return false end
+     redis.call('HINCRBY', KEYS[2], 'in_flight', 1)
+     return {url, redis.call('HGET', KEYS[2], 'url')}
+     ",
+)
 });
 
 /*
@@ -58,17 +58,17 @@ KEYS[1] = the job's hash, KEYS[2] = its frontier, KEYS[3] = the active
 jobs set; ARGV[1] = the job ID.
 */
 static FINISH: LazyLock<Script> = LazyLock::new(|| {
-    Script::new(
-        r"
-        local in_flight = redis.call('HINCRBY', KEYS[1], 'in_flight', -1)
-        if in_flight == 0 and redis.call('LLEN', KEYS[2]) == 0 then
-            redis.call('HSET', KEYS[1], 'done', 1)
-            redis.call('SREM', KEYS[3], ARGV[1])
-            return 1
-        end
-        return 0
-        ",
-    )
+     Script::new(
+          r"
+          local in_flight = redis.call('HINCRBY', KEYS[1], 'in_flight', -1)
+          if in_flight == 0 and redis.call('LLEN', KEYS[2]) == 0 then
+               redis.call('HSET', KEYS[1], 'done', 1)
+               redis.call('SREM', KEYS[3], ARGV[1])
+               return 1
+          end
+          return 0
+          ",
+     )
 });
 
 // A URL claimed from a job, ready to be crawled.
