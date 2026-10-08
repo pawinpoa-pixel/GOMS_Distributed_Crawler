@@ -12,6 +12,7 @@ pub struct WebStats {
      pub total_word_count: u64,
 }
 
+/*
 impl WebStats {
      // Counts one file that exists. Call this once per unique URL.
      pub fn add_file(&mut self, url: &Url) {
@@ -25,6 +26,7 @@ impl WebStats {
           self.total_word_count += count;
      }
 }
+*/
 
 /*
 The lowercased extension of the last part of the path, e.g. `/img/Photo.JPG` -> `jpg`.

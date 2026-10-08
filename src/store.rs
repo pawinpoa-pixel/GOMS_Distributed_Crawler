@@ -237,7 +237,6 @@ impl Store {
           .atomic()
           .hincr(job_key(id), "files", 1)
           .hincr(job_key(id), "words", words)
-          .hincr(job_key(id), "crawled", 1)
           .hincr(exts_key(id), extension_of(url), 1)
           .exec_async(&mut self.conn.clone())
           .await
@@ -249,7 +248,7 @@ impl Store {
         Ok(())
     }
 
-     /// Marks a claimed URL of job `id` as no longer in flight.
+     // Marks a claimed URL of job `id` as no longer in flight.
      pub async fn finish(&self, id: u64) -> RedisResult<bool> {
           FINISH
           .key(job_key(id))
