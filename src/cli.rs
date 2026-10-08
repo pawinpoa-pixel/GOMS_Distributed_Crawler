@@ -6,6 +6,10 @@ use url::Url;
 #[derive(Parser)]
 #[command(name = "crawl", about = "A distributed web crawler")]
 pub struct Cli {
+    // Address of the Redis instance
+    #[arg(long, global = true, default_value = "redis://127.0.0.1:6379")]
+    pub redis: String,
+
     #[command(subcommand)]
     pub command: Command,
 }
@@ -30,6 +34,12 @@ pub enum Command {
         /// Keep printing updates until the job finishes
         #[arg(short, long)]
         follow: bool,
+    },
+
+    /// Crawl URLs right here, without Redis (temporary, for testing)
+    Local {
+        #[arg(required = true)]
+        urls: Vec<Url>,
     },
 
     /// Print the final statistics of a finished job
