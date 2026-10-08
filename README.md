@@ -5,35 +5,58 @@ every page reachable from it that lies under that URL and reports statistics
 about what it found: the number of files, the files per extension, and the
 total number of words.
 
-## Building
+## Quick start
 
 ```bash
-cargo build --release
+# 1. Start Redis in Docker (first time only; afterwards: docker start crawl-redis)
+docker run -d --name crawl-redis -p 6379:6379 redis:7
+
+# 2. Build and install the `crawl` binary
+cargo install --path .
+
+# 3. Start N crawler nodes, each in its own terminal (Ctrl+C to stop)
+crawl node
+
+# 4. Submit a job, follow it, and print its statistics
+crawl submit https://quotes.toscrape.com/
+crawl status -f 1
+crawl stats 1
 ```
-
-The binary is `target/release/crawl`.
-
-## Usage
-
-```bash
-crawl node                      # start a crawler node (TODO: needs Redis)
-crawl submit <url>...           # submit one or more crawl jobs
-crawl status <job>              # show a job's progress
-crawl status -f <job>           # follow a job's progress until it's done
-crawl stats <job>               # print a finished job's statistics
-```
-
-For now, `submit` runs the crawl itself in one process and prints its
-progress and statistics:
 
 ```text
 $ crawl submit https://quotes.toscrape.com/
-https://quotes.toscrape.com/
-crawled 53     frontier 76     in flight 10   broken 0    running
-crawled 166    frontier 0      in flight 0    broken 0    done
-────────────────────────────────────────────────────────────────
-files: 166   extensions: 2   words: 18262
-  html 164  css 2
+job 1  https://quotes.toscrape.com/
+$ crawl status -f 1
+crawled 0      files 0      frontier 1      in flight 0    broken 0    running
+...
+crawled 266    files 216    frontier 0      in flight 0    broken 0    done
+```
+
+## Commands
+
+```bash
+crawl node                 # start a crawler node that joins the cluster
+crawl submit <url>...      # submit jobs; prints a job ID for each and returns
+crawl status <job>         # show a job's progress
+crawl status -f <job>      # follow a job's progress until it's done
+crawl stats <job>          # print a finished job's statistics
+cargo test                 # run the unit tests
+```
+
+Every command accepts `--redis <address>` (default `redis://127.0.0.1:6379`).
+To run a node on another machine, point it at the Redis machine's IP:
+`crawl node --redis redis://192.168.1.20:6379`.
+
+## Docker commands
+
+```bash
+docker run -d --name crawl-redis -p 6379:6379 redis:7   # create and start Redis
+docker start crawl-redis                                 # start it again later
+docker exec crawl-redis redis-cli ping                   # check it's up (PONG)
+docker exec crawl-redis redis-cli hgetall job:1          # show job 1's counters
+docker exec crawl-redis redis-cli FLUSHALL               # delete all jobs and results
+docker stop crawl-redis                                  # stop Redis
+docker rm -v crawl-redis                                 # delete the container and its data
 ```
 
 Colors are turned off automatically when the output isn't a terminal, or
