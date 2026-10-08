@@ -1,6 +1,6 @@
 // Each function is responsible for exactly one command.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use colored::Colorize;
 use url::Url;
@@ -10,11 +10,21 @@ use crate::fetcher::Fetcher;
 use crate::stats::WebStats;
 use crate::store::Store;
 
-// Starts a crawler node. For now it only connects to Redis.
+// Starts a crawler node: it crawls work from Redis until stopped (Ctrl+C).
 pub async fn node(redis: &str) {
     let store = connect(redis).await;
     let active = store.active_job_count().await.expect("Redis stopped answering");
-    println!("{} connected to {redis} ({active} active jobs)", "node".green().bold());
+
+    println!(
+        "{} connected to {redis} ({active} active jobs). Press Ctrl+C to stop.",
+        "node".green().bold()
+    );
+
+    let crawler = Crawler::new(Fetcher::new(), store);
+    if let Err(error) = crawler.run().await {
+        eprintln!("{} lost the connection to Redis: {error}", "error:".red().bold());
+        std::process::exit(1);
+    }
 }
 
 // Connects to Redis, or explains the problem and exits.
@@ -29,8 +39,23 @@ async fn connect(redis: &str) -> Store {
     }
 }
 
+pub async fn submit(redis: &str, urls: &[Url]) {
+    let store = connect(redis).await;
+
+    for url in urls {
+        let mut start = url.clone();
+        start.set_fragment(None);
+
+        let (id, is_new) = store.submit(&start).await.expect("Redis stopped answering");
+        let note = if is_new { "" } else { "  (already submitted)" };
+
+        println!("{} {}  {start}{}", "job".dimmed(), id.to_string().bold(), note.dimmed());
+    }
+}
+
 // This is before implementation of ReDis.
-pub async fn submit_sequential(urls: &[Url]) {
+/*
+pub async fn submit_pre_redis(urls: &[Url]) {
     let crawler = Crawler::new(Fetcher::new());
 
     for url in urls {
@@ -51,27 +76,52 @@ pub async fn submit_sequential(urls: &[Url]) {
         println!("{stats}");
     }
 }
+*/
 
-pub async fn submit(redis: &str, urls: &[Url]) {
+/// Prints a job's progress once or, with `follow`, every second until the job is done.
+pub async fn status(redis: &str, job: u64, follow: bool) {
     let store = connect(redis).await;
 
-    for url in urls {
-        let mut start = url.clone();
-        start.set_fragment(None);
+    loop {
+        let Some(progress) = store.progress(job).await.expect("Redis stopped answering") else {
+            no_such_job(job);
+        };
+        println!("{progress}");
 
-        let (id, is_new) = store.submit(&start).await.expect("Redis stopped answering");
-        let note = if is_new { "" } else { "  (already submitted)" };
-
-        println!("{} {}  {start}{}", "job".dimmed(), id.to_string().bold(), note.dimmed());
+        if !follow || progress.done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
+}
+
+/// Prints a finished job's stats, or says that it isn't done yet.
+pub async fn stats(redis: &str, job: u64) {
+    let store = connect(redis).await;
+
+    let Some(progress) = store.progress(job).await.expect("Redis stopped answering") else {
+        no_such_job(job);
+    };
+    if !progress.done {
+        println!("job {job} is not done yet: {progress}");
+        return;
+    }
+
+    let stats = store.stats(job).await.expect("Redis stopped answering");
+
+    println!("{}", &stats);
+}
+
+/// Says that the job doesn't exist, and exits.
+fn no_such_job(job: u64) -> ! {
+    eprintln!("{} no such job: {job}", "error:".red().bold());
+    std::process::exit(1);
 }
 
 /* 
 Temporary: crawls each URL right here in memory, printing its progress
 (at most once a second) and then its stats.
 
-TODO: Replace this by node commmand later.
-*/
 pub async fn local(urls: &[Url]) {
     let crawler = Crawler::new(Fetcher::new());
 
@@ -96,11 +146,4 @@ pub async fn local(urls: &[Url]) {
         if urls.len() > 1 { println!(""); }
     }
 }
-
-pub fn status(job: &str, follow: bool) {
-    println!("status of job {job}, follow: {follow}");
-}
-
-pub fn stats(job: &str) {
-    println!("stats of job {job}");
-}
+*/

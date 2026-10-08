@@ -29,22 +29,24 @@ pub enum Command {
     /// Show the progress of a job
     Status {
         /// The job ID printed by `submit`
-        job: String,
+        job: u64,
 
         /// Keep printing updates until the job finishes
         #[arg(short, long)]
         follow: bool,
     },
 
+    /// Print the final statistics of a finished job
+    Stats {
+        /// The job ID printed by `submit`
+        job: u64,
+    },
+
+    /*
     /// Crawl URLs right here, without Redis (temporary, for testing)
     Local {
         #[arg(required = true)]
         urls: Vec<Url>,
     },
-
-    /// Print the final statistics of a finished job
-    Stats {
-        /// The job ID printed by `submit`
-        job: String,
-    },
+    */
 }

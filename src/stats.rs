@@ -26,7 +26,11 @@ impl WebStats {
      }
 }
 
-fn extension_of(url: &Url) -> String {
+/*
+The lowercased extension of the last part of the path, e.g. `/img/Photo.JPG` -> `jpg`.
+A URL without one (`/api/`, `/docs/intro`) counts as `html`.
+*/
+pub fn extension_of(url: &Url) -> String {
      let last_segment = url.path().rsplit('/').next().unwrap_or("");
 
      match last_segment.rsplit_once('.') {

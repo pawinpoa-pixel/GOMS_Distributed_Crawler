@@ -1,16 +1,18 @@
 use std::collections::{HashSet, VecDeque};
-
+use std::time::Duration;
 use url::Url;
-
+use redis::RedisResult;
 use tokio::task::JoinSet; // For tokio operations
 
 use crate::fetcher::{Fetcher, Page};
 use crate::parser::{self, ParsedPage};
-use crate::progress::Progress;
-use crate::stats::WebStats;
+use crate::store::{Claim, Store};
 
 // Limit concurrent
 const MAX_IN_FLIGHT: usize = 10;
+
+// How long a node with nothing to do waits before looking for work again.
+const IDLE_WAIT: Duration = Duration::from_millis(500);
 
 enum Found {
     Html(ParsedPage),
@@ -20,10 +22,113 @@ enum Found {
 
 pub struct Crawler {
     fetcher: Fetcher,
+    store: Store,
 }
 
-type Visit = (Url, Result<Found, reqwest::Error>);
+// What a worker hands back: the claim it worked on and what it found.
+type Visit = (Claim, Result<Found, reqwest::Error>);
 
+impl Crawler {
+     pub fn new(fetcher: Fetcher, store: Store) -> Self {
+          Self { fetcher, store }
+     }
+
+     /* 
+     Crawls forever: claims URLs from every active job, crawls them, and
+     records the results. Only returns if Redis fails.
+     */
+     pub async fn run(&self) -> RedisResult<()> {
+          let mut in_flight = JoinSet::new();
+          let mut turn = 0; // whose turn it is to get the next free slot
+
+          loop {
+               self.fill(&mut in_flight, &mut turn).await?;
+
+               // Nothing running and nothing to claim: wait, then look again.
+               let Some(finished) = in_flight.join_next().await else {
+                    tokio::time::sleep(IDLE_WAIT).await;
+                    continue;
+               };
+               let (claim, result) = finished.expect("worker task panicked");
+               self.record(claim, result).await?;
+          }
+     }
+
+     /*
+     Starts workers until we hit the limit or no job has work left.
+     Jobs take turns, so a big job can't keep the others waiting.
+     */
+     async fn fill(&self, in_flight: &mut JoinSet<Visit>, turn: &mut usize) -> RedisResult<()> {
+          let jobs = self.store.active_jobs().await?;
+          let mut empty_in_a_row = 0; // jobs in a row that had nothing to claim
+
+          while in_flight.len() < MAX_IN_FLIGHT && empty_in_a_row < jobs.len() {
+               let job = jobs[*turn % jobs.len()];
+               *turn += 1;
+
+               match self.store.claim(job).await? {
+                    Some(claim) => {
+                    in_flight.spawn(visit(self.fetcher.clone(), claim));
+                    empty_in_a_row = 0;
+                    }
+                    None => empty_in_a_row += 1,
+               }
+          }
+          Ok(())
+     }
+
+     // Writes what a worker found back to Redis.
+     async fn record(&self, claim: Claim, result: Result<Found, reqwest::Error>) -> RedisResult<()> {
+          let Claim { job, base, url } = claim;
+
+          match result {
+               Ok(Found::Html(page)) => {
+                    for link in page.links.iter().filter(|link| is_under(link, &base)) {
+                    self.store.push_link(job, link).await?;
+                    }
+                    self.store.record_file(job, &url, page.word_count).await?;
+               }
+               Ok(Found::Other) => self.store.record_file(job, &url, 0).await?,
+               Ok(Found::Redirect(target)) => {
+                    // Not a file itself: follow it like a link, and don't count it.
+                    if is_under(&target, &base) {
+                    self.store.push_link(job, &target).await?;
+                    }
+               }
+               Err(error) => {
+                    eprintln!("skipping {url}: {error}");
+                    self.store.record_broken(job).await?;
+               }
+          }
+
+          // Only now, with its links and counts saved, is the URL finished.
+          if self.store.finish(job).await? {
+               println!("job {job} done");
+          }
+          Ok(())
+     }
+}
+
+/*
+A worker: fetches one URL and, if it's HTML, parses it. 
+It owns everything it uses, so it can run as its own task.
+*/
+async fn visit(fetcher: Fetcher, claim: Claim) -> Visit {
+    let result = fetcher.fetch(&claim.url).await.map(|page| match page {
+        Page::Html(body) => Found::Html(parser::parse(&body, &claim.url)),
+        Page::Other => Found::Other,
+        Page::Redirect(target) => Found::Redirect(target),
+    });
+    (claim, result)
+}
+
+// Only URLs that start with the job's base URL are part of the crawl.
+fn is_under(url: &Url, base: &Url) -> bool {
+    url.as_str().starts_with(base.as_str())
+}
+
+// Pre-ReDis implementation
+/*
 impl Crawler {
      pub fn new(fetcher: Fetcher) -> Self {
           Self { fetcher }
@@ -83,19 +188,7 @@ impl Crawler {
           stats
      }
 }
-
-/*
-A worker: fetches one URL and, if it's HTML, parses it. 
-It owns everything it uses, so it can run as its own task.
 */
-async fn visit(fetcher: Fetcher, url: Url) -> Visit {
-    let result = fetcher.fetch(&url).await.map(|page| match page {
-        Page::Html(body) => Found::Html(parser::parse(&body, &url)),
-        Page::Other => Found::Other,
-        Page::Redirect(target) => Found::Redirect(target),
-    });
-    (url, result)
-}
 
 struct Frontier {
     base: Url,
